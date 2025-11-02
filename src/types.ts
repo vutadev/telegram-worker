@@ -221,6 +221,9 @@ export interface Env {
 	// D1 Database binding
 	DB: D1Database;
 
+	// API authentication token (required)
+	API_TOKEN: string;
+
 	// Optional environment variables (can be overridden by request)
 	TELEGRAM_BOT_TOKEN?: string;
 	TELEGRAM_API_ID?: string;

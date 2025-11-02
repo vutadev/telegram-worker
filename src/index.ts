@@ -29,6 +29,8 @@ import {
 	handleUpdateProfile,
 	handleDeleteProfile,
 } from './handlers/profile';
+import { authenticateRequest } from './middleware/auth';
+import { unauthorizedResponse } from './utils/response';
 
 // ============================================================================
 // Helper Functions
@@ -119,21 +121,6 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 	logRequest(method, path);
 
 	// ========================================================================
-	// Handle OPTIONS requests (CORS preflight)
-	// ========================================================================
-	if (method === 'OPTIONS') {
-		return new Response(null, {
-			status: 204,
-			headers: {
-				'Access-Control-Allow-Origin': '*',
-				'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-				'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-				'Access-Control-Max-Age': '86400',
-			},
-		});
-	}
-
-	// ========================================================================
 	// Route: POST /send-message
 	// ========================================================================
 	if (segments.length === 1 && segments[0] === 'send-message') {
@@ -209,6 +196,28 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 export default {
 	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		try {
+			// ================================================================
+			// Handle OPTIONS requests (CORS preflight) - Skip authentication
+			// ================================================================
+			if (request.method === 'OPTIONS') {
+				return new Response(null, {
+					status: 204,
+					headers: {
+						'Access-Control-Allow-Origin': '*',
+						'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+						'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+						'Access-Control-Max-Age': '86400',
+					},
+				});
+			}
+
+			// ================================================================
+			// Authenticate request - All non-OPTIONS requests require valid token
+			// ================================================================
+			if (!authenticateRequest(request, env)) {
+				return unauthorizedResponse();
+			}
+
 			// ================================================================
 			// Task 9.5: Implement global error handling
 			// ================================================================

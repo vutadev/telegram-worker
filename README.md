@@ -9,7 +9,8 @@ A Cloudflare Worker for forwarding messages to Telegram chats using the Telegram
 - **Batch Sending**: Send the same message to multiple chats in a single request
 - **Flexible Content**: Support for plain text and rich formatting (HTML, Markdown)
 - **Multi-Status Responses**: HTTP 207 for partial batch failures with detailed per-chat results
-- **Security**: Bot tokens excluded from all response bodies
+- **API Authentication**: Bearer token authentication to protect all endpoints
+- **Security**: Bot tokens excluded from all response bodies, constant-time token comparison
 - **Database Storage**: Cloudflare D1 database for persistent profile storage
 - **CORS Support**: Cross-origin requests enabled for browser access
 
@@ -59,16 +60,79 @@ database_id = "your-database-id-here"
 wrangler d1 execute telegram_worker_db --local --file=./schema.sql
 ```
 
+6. **Set up environment variables** for local development:
+```bash
+cp .env.example .dev.vars
+# Edit .dev.vars and set API_TOKEN to any test value
+```
+
 ## Configuration
+
+### Authentication Setup
+
+**IMPORTANT**: All API endpoints (except OPTIONS for CORS) require authentication via Bearer token.
+
+1. **Generate a secure API token**:
+```bash
+# Generate a random 32-character token (recommended)
+openssl rand -base64 32
+
+# Or use any strong password generator
+```
+
+2. **Set the API token as a Cloudflare secret**:
+```bash
+wrangler secret put API_TOKEN
+# Enter your token when prompted
+```
+
+3. **Include the token in all API requests**:
+```bash
+curl -X POST https://your-worker.workers.dev/send-message \
+  -H "Authorization: Bearer your-api-token-here" \
+  -H "Content-Type: application/json" \
+  -d '{"chatId": "123456789", "botToken": "...", "content": "Hello!"}'
+```
+
+**Security Notes**:
+- Use a strong, random token (at least 32 characters recommended)
+- Never commit tokens to version control
+- Rotate tokens regularly for security
+- Use different tokens for different environments (dev, staging, production)
+- All authentication failures return the same generic 401 error (no details leaked)
 
 ### Environment Variables
 
-The worker doesn't require environment variables at deployment time since bot tokens and chat IDs are provided per-request or stored in profiles. However, you can optionally set default values in the Cloudflare dashboard:
+**For local development**, copy the example environment file:
 
-- `TELEGRAM_BOT_TOKEN` - Default bot token (optional)
-- `FORWARD_TO_CHAT_ID` - Default chat ID (optional)
+```bash
+cp .env.example .dev.vars
+```
 
-These are not used by the current implementation but are reserved for future enhancements.
+Edit `.dev.vars` and set the required variables:
+
+- `API_TOKEN` - **Required** for authentication (use any test value locally)
+- `TELEGRAM_BOT_TOKEN` - Optional default bot token
+- `FORWARD_TO_CHAT_ID` - Optional default chat ID
+
+Example `.dev.vars` for local testing:
+```bash
+API_TOKEN=test-token-dev-12345
+TELEGRAM_BOT_TOKEN=123456789:ABCdefGHIjklMNOpqrsTUVwxyz12345678
+FORWARD_TO_CHAT_ID=123456789
+```
+
+**For production deployment**, use Cloudflare Secrets for sensitive values:
+
+```bash
+# Required
+wrangler secret put API_TOKEN
+
+# Optional
+wrangler secret put TELEGRAM_BOT_TOKEN
+```
+
+**Note**: Bot tokens and chat IDs can be provided per-request or stored in profiles. Environment variables are optional defaults.
 
 ### Database Schema
 
@@ -295,10 +359,13 @@ Delete a profile permanently.
 
 ## Usage Examples
 
+**Note**: All examples below require the `Authorization: Bearer <token>` header. Replace `YOUR_API_TOKEN` with your actual API token.
+
 ### Send a Simple Text Message
 
 ```bash
 curl -X POST https://your-worker.workers.dev/send-message \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "chatId": "123456789",
@@ -311,6 +378,7 @@ curl -X POST https://your-worker.workers.dev/send-message \
 
 ```bash
 curl -X POST https://your-worker.workers.dev/send-message \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "chatId": "123456789",
@@ -327,6 +395,7 @@ curl -X POST https://your-worker.workers.dev/send-message \
 
 ```bash
 curl -X POST https://your-worker.workers.dev/send-message \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "chatId": ["123456789", "-987654321", "555555555"],
@@ -339,6 +408,7 @@ curl -X POST https://your-worker.workers.dev/send-message \
 
 ```bash
 curl -X POST https://your-worker.workers.dev/profiles \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "id": "my-bot",
@@ -351,6 +421,7 @@ curl -X POST https://your-worker.workers.dev/profiles \
 
 ```bash
 curl -X POST https://your-worker.workers.dev/send-message \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "profileId": "my-bot",
@@ -361,13 +432,15 @@ curl -X POST https://your-worker.workers.dev/send-message \
 ### List All Profiles
 
 ```bash
-curl https://your-worker.workers.dev/profiles?limit=10&offset=0
+curl https://your-worker.workers.dev/profiles?limit=10&offset=0 \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
 ```
 
 ### Update a Profile
 
 ```bash
 curl -X PUT https://your-worker.workers.dev/profiles/my-bot \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "chatIds": ["111111111", "222222222"]
@@ -377,7 +450,8 @@ curl -X PUT https://your-worker.workers.dev/profiles/my-bot \
 ### Delete a Profile
 
 ```bash
-curl -X DELETE https://your-worker.workers.dev/profiles/my-bot
+curl -X DELETE https://your-worker.workers.dev/profiles/my-bot \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
 ```
 
 ## Security Best Practices
@@ -400,20 +474,28 @@ curl -X DELETE https://your-worker.workers.dev/profiles/my-bot
 
 ### API Access Control
 
-The worker currently has no authentication. For production use, consider:
+The worker uses Bearer token authentication to protect all endpoints.
 
-1. **Add authentication middleware**
-   - API keys in headers
-   - JWT tokens
-   - Cloudflare Access
+**Authentication Security**:
+- All requests require valid API token in Authorization header
+- Constant-time token comparison prevents timing attacks
+- Generic error responses prevent information leakage
+- OPTIONS requests bypass auth to allow CORS preflight
 
-2. **Rate limiting**
+**Additional Security Measures** (optional):
+
+1. **Rate limiting**
    - Use Cloudflare Rate Limiting rules
    - Implement per-profile rate limits
 
-3. **IP whitelisting**
-   - Restrict access to known IPs
-   - Use Cloudflare Firewall rules
+2. **IP whitelisting**
+   - Restrict access to known IPs via Cloudflare Firewall rules
+   - Combine with token auth for defense in depth
+
+3. **Token rotation**
+   - Rotate API tokens regularly (e.g., every 90 days)
+   - Use different tokens per environment
+   - Revoke old tokens after rotation
 
 ### Chat ID Validation
 
@@ -430,6 +512,7 @@ The API uses standard HTTP status codes:
 - **201 Created** - Profile created successfully
 - **207 Multi-Status** - Partial success (some messages sent, some failed)
 - **400 Bad Request** - Invalid request body or parameters
+- **401 Unauthorized** - Missing or invalid API token
 - **404 Not Found** - Profile or route not found
 - **405 Method Not Allowed** - Invalid HTTP method for route
 - **500 Internal Server Error** - Server or Telegram API error
@@ -441,6 +524,14 @@ All error responses include a descriptive message:
   "success": false,
   "error": "Missing required field: chatId",
   "details": "Additional error information (optional)"
+}
+```
+
+**Authentication errors (401)**:
+```json
+{
+  "success": false,
+  "error": "Unauthorized"
 }
 ```
 
@@ -510,27 +601,72 @@ npm run deploy
 
 ## Troubleshooting
 
-### "Bot was blocked by the user"
+### Authentication Errors
+
+#### "Unauthorized" (401 response)
+
+This error indicates authentication failure. All requests except OPTIONS must include a valid Bearer token.
+
+**Common causes**:
+1. **Missing Authorization header**
+   ```bash
+   # Wrong - no Authorization header
+   curl https://your-worker.workers.dev/profiles
+
+   # Correct
+   curl https://your-worker.workers.dev/profiles \
+     -H "Authorization: Bearer YOUR_API_TOKEN"
+   ```
+
+2. **Incorrect token format**
+   ```bash
+   # Wrong - missing "Bearer " prefix
+   curl -H "Authorization: YOUR_API_TOKEN" ...
+
+   # Wrong - typo in "Bearer"
+   curl -H "Authorization: Bearar YOUR_API_TOKEN" ...
+
+   # Correct
+   curl -H "Authorization: Bearer YOUR_API_TOKEN" ...
+   ```
+
+3. **Invalid token value**
+   - Verify you're using the correct token
+   - Check the token was set correctly: `wrangler secret list`
+   - Ensure there are no extra spaces or newlines in the token
+   - Try regenerating and setting a new token
+
+4. **Token not set in Cloudflare**
+   ```bash
+   # Set the API token
+   wrangler secret put API_TOKEN
+   ```
+
+**Security note**: For security reasons, all authentication failures return the same generic "Unauthorized" message without details about what failed.
+
+### Telegram API Errors
+
+#### "Bot was blocked by the user"
 
 The user has blocked your bot. Ask them to unblock it or remove that chat ID from your profile.
 
-### "Forbidden: bot is not a member of the supergroup chat"
+#### "Forbidden: bot is not a member of the supergroup chat"
 
 Your bot needs to be added to the group/channel as a member (or admin for channels).
 
-### "Unauthorized: bot token is invalid"
+#### "Unauthorized: bot token is invalid"
 
-Check that your bot token is correct. Generate a new token via @BotFather if needed.
+Check that your Telegram bot token is correct. Generate a new token via @BotFather if needed.
 
-### "Chat not found"
+#### "Chat not found"
 
 Verify the chat ID is correct. Make sure it's a string and includes the negative sign for groups.
 
-### "Bad Request: message text is empty"
+#### "Bad Request: message text is empty"
 
 Ensure your content field contains text. Empty strings are not allowed.
 
-### Database errors
+### Database Errors
 
 If you see D1 database errors:
 1. Verify the database exists: `wrangler d1 list`
