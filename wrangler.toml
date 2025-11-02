@@ -1,0 +1,15 @@
+name = "telegram-worker"
+main = "src/index.ts"
+compatibility_date = "2025-11-02"
+
+# D1 Database binding
+[[d1_databases]]
+binding = "DB"
+database_name = "telegram_worker_db"
+database_id = "placeholder" # Replace with actual database ID after creating D1 database
+
+# Environment variables (configure these in the Cloudflare dashboard or via wrangler secret)
+# TELEGRAM_BOT_TOKEN - Your Telegram bot token
+# TELEGRAM_API_ID - Your Telegram API ID
+# TELEGRAM_API_HASH - Your Telegram API hash
+# FORWARD_TO_CHAT_ID - Target chat ID to forward messages to
