@@ -6,7 +6,7 @@ compatibility_date = "2025-11-02"
 [[d1_databases]]
 binding = "DB"
 database_name = "telegram_worker_db"
-database_id = "placeholder" # Replace with actual database ID after creating D1 database
+database_id = "f9261916-2e20-4094-8b20-f5d4cc68be79" # Replace with actual database ID after creating D1 database
 
 # ============================================================================
 # Secrets (configure via wrangler secret)
